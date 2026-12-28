@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LEVAAXNEWERA.71</title>
+<style>
+body{margin:0;background:#0b1220;color:#eef;font-family:sans-serif;display:flex;flex-direction:column;height:100dvh}
+header{display:flex;gap:6px;align-items:center;padding:12px;background:#111c33;color:#38bdf8;font-weight:bold}
+header span{flex:1;overflow:hidden;text-overflow:ellipsis}
+#chat{flex:1;overflow:auto;padding:12px}
+.m{padding:10px 14px;border-radius:14px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;background:#1e293b}
+.u{background:#1d4ed8;margin-left:15%}
+pre{background:#000;padding:10px;border-radius:8px;overflow:auto;white-space:pre;margin:4px 0}
+img{max-width:100%;border-radius:10px;display:block;margin-bottom:6px}
+form{display:flex;gap:6px;padding:10px}
+textarea{flex:1;min-width:0;border:0;border-radius:12px;padding:12px;font-size:16px}
+button,.btn{border:0;border-radius:10px;padding:10px 12px;background:#38bdf8;color:#000;font-weight:bold;display:flex;align-items:center}
+</style>
+<header><span>LEVAAXNEWERA.71</span><button id="mode"></button><button id="hapus">Hapus</button><button id="kunci">🔑</button></header>
+<div id="chat"></div>
+<form id="f">
+<label class="btn">📷<input id="foto" type="file" accept="image/*" hidden></label>
+<textarea id="t" rows="2" placeholder="Tulis pesan..."></textarea>
+<button id="s">Kirim</button>
+</form>
+<script>
+const CEPAT=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.8-flash'];
+const PINTAR=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
+let MODEL;
+function aturMode(p){
+  MODEL=p?PINTAR:CEPAT;
+  mode.textContent=p?'🧠 Pintar':'⚡ Cepat';
+  localStorage.setItem('pintar',p?'1':'');
+}
+aturMode(localStorage.getItem('pintar')==='1');
+mode.onclick=()=>aturMode(MODEL!==PINTAR);
+let riwayat=JSON.parse(localStorage.getItem('riwayat')||'[]');
+let gambar=null;
+
+function isi(el,teks){
+  el.textContent='';
+  teks.split('```').forEach((bagian,i)=>{
+    if(i%2===0){el.append(bagian);return}
+    const kode=bagian.replace(/^[\w+-]*\n/,'');
+    const salin=document.createElement('button');
+    salin.textContent='Salin';
+    salin.onclick=()=>navigator.clipboard.writeText(kode).then(()=>salin.textContent='Tersalin ✓');
+    const pre=document.createElement('pre');
+    pre.textContent=kode;
+    el.append(salin,pre);
+  });
+}
+function tambah(teks,kelas,url){
+  const d=document.createElement('div');
+  d.className='m '+kelas;
+  isi(d,teks);
+  if(url){const im=new Image();im.src=url;d.prepend(im)}
+  chat.append(d);
+  chat.scrollTop=chat.scrollHeight;
+  return d;
+}
+function mulai(){
+  chat.textContent='';
+  tambah('Halo! Aku LEVAAXNEWERA.71. Mau ngobrol atau coding?','');
+  riwayat.forEach(p=>tambah(p.teks,p.role==='user'?'u':''));
+}
+function mintaKey(){
+  const v=prompt('Tempel Gemini API key milikmu (aistudio.google.com/apikey)');
+  if(v)localStorage.setItem('key',v.trim());
+}
+kunci.onclick=mintaKey;
+hapus.onclick=()=>{if(confirm('Hapus semua chat?')){riwayat=[];localStorage.removeItem('riwayat');mulai()}};
+
+foto.onchange=async()=>{
+  const file=foto.files[0];if(!file)return;
+  const bmp=await createImageBitmap(file);
+  const skala=Math.min(1,1024/Math.max(bmp.width,bmp.height));
+  const c=document.createElement('canvas');
+  c.width=bmp.width*skala;c.height=bmp.height*skala;
+  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+  gambar=c.toDataURL('image/jpeg',0.8);
+  t.placeholder='Foto siap. Tulis pertanyaan...';
+};
+
+async function ketik(el,teks){
+  const lompat=Math.max(2,Math.ceil(teks.length/150));
+  for(let i=0;i<teks.length;i+=lompat){
+    el.textContent=teks.slice(0,i)+'▌';
+    chat.scrollTop=chat.scrollHeight;
+    await new Promise(r=>setTimeout(r,20));
+  }
+  el.classList.remove('proses');
+  isi(el,teks);
+}
+f.onsubmit=async e=>{
+  e.preventDefault();
+  const teks=t.value.trim()||(gambar?'Jelaskan foto ini.':'');
+  if(!teks)return;
+  if(!localStorage.getItem('key'))mintaKey();
+  const key=localStorage.getItem('key');if(!key)return;
+  const url=gambar;gambar=null;foto.value='';t.value='';t.placeholder='Tulis pesan...';
+  tambah(teks,'u',url);
+  const balasan=tambah('','');balasan.classList.add('proses');
+  balasan.innerHTML='<span class="titik"><i></i><i></i><i></i></span> Sedang berpikir';
+  s.disabled=true;
+  const lama=riwayat.slice(-20).map(p=>({role:p.role,parts:[{text:p.teks}]}));
+  const baru={role:'user',parts:[{text:teks}]};
+  if(url)baru.parts.push({inline_data:{mime_type:'image/jpeg',data:url.split(',')[1]}});
+  try{
+    let r;
+    for(const m of MODEL){
+      r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','x-goog-api-key':key},
+        body:JSON.stringify({
+          system_instruction:{parts:[{text:'Namamu LEVAAXNEWERA.71, teman ngobrol santai dan asisten coding. Jawab dalam Bahasa Indonesia.'}]},
+          contents:[...lama,baru]
+        })
+      });
+      if(![404,429,500,503].includes(r.status))break;
+    }
+    const j=await r.json();
+    if(!r.ok)throw new Error(r.status===429?'Kuota habis, coba lagi nanti.':j.error.message);
+    const jawab=j.candidates[0].content.parts.map(p=>p.text||'').join('');
+    await ketik(balasan,jawab);
+    riwayat.push({role:'user',teks:url?'📷 '+teks:teks},{role:'model',teks:jawab});
+    riwayat=riwayat.slice(-60);
+    localStorage.setItem('riwayat',JSON.stringify(riwayat));
+  }catch(err){balasan.textContent='Error: '+err.message}
+  s.disabled=false;
+};
+mulai();
+</script>
+<script id="ekstra">
+const pintas=document.createElement('div');
+pintas.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:0 10px;flex-shrink:0';
+[['💡 Ide','Kasih aku 3 ide proyek coding pemula.'],
+ ['🎮 Tebak-tebakan','Ayo main tebak-tebakan, mulai duluan!'],
+ ['🌐 Bikin web','Buatkan satu file HTML keren tentang: '],
+ ['🐞 Cek error','Tolong perbaiki error ini: ']].forEach(([nama,isian])=>{
+  const b=document.createElement('button');
+  b.textContent=nama;b.style.whiteSpace='nowrap';
+  b.onclick=()=>{t.value=isian;t.focus()};
+  pintas.append(b);
+});
+f.before(pintas);
+
+function hias(){
+  chat.querySelectorAll('.m:not(.u)').forEach(m=>{
+    if(m.classList.contains('proses'))return;
+    m.querySelectorAll('pre').forEach(pre=>{
+      if(pre.dataset.ok)return;
+      pre.dataset.ok=1;
+      if(!/<(!doctype|html|body|div|style|button)/i.test(pre.textContent))return;
+      const b=document.createElement('button');
+      b.textContent='▶ Coba';
+      b.onclick=()=>{
+        const lama=b.nextElementSibling;
+        if(lama&&lama.tagName==='IFRAME'){lama.remove();return}
+        const fr=document.createElement('iframe');
+        fr.sandbox='allow-scripts';
+        fr.srcdoc=pre.textContent;
+        fr.style.cssText='width:100%;height:300px;background:#fff;border:0;border-radius:8px';
+        b.after(fr);
+      };
+      pre.after(b);
+    });
+    if(!m.querySelector('.suara')){
+      const b=document.createElement('button');
+      b.className='suara';b.textContent='🔊';
+      b.onclick=()=>{
+        if(speechSynthesis.speaking){speechSynthesis.cancel();return}
+        const salinan=m.cloneNode(true);
+        salinan.querySelectorAll('pre,button,iframe').forEach(x=>x.remove());
+        const u=new SpeechSynthesisUtterance(salinan.textContent);
+        u.lang='id-ID';
+        speechSynthesis.speak(u);
+      };
+      m.append(b);
+    }
+  });
+}
+new MutationObserver(hias).observe(chat,{childList:true,subtree:true});
+hias();
+</script>
+<style id="gaya">
+body{background:radial-gradient(circle at top,#2a1b52,#0c0a17 60%);font-family:system-ui,sans-serif;color:#f4f1ff}
+header{background:rgba(255,255,255,.05);border-bottom:1px solid rgba(232,196,120,.35);padding:14px 12px}
+header span{background:linear-gradient(90deg,#f6d58e,#c9a4ff);-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:1px;font-size:15px;white-space:nowrap}
+#chat{padding:16px 12px}
+.m{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:20px 20px 20px 6px;margin:12px 12% 12px 0;line-height:1.6;box-shadow:0 6px 18px rgba(0,0,0,.25);animation:muncul .3s ease}
+.u{background:linear-gradient(135deg,#7c3aed,#4f46e5);border:0;border-radius:20px 20px 6px 20px;margin:12px 0 12px 18%}
+@keyframes muncul{from{opacity:0;transform:translateY(8px)}}
+pre{background:#07060d;border:1px solid rgba(232,196,120,.25);border-radius:12px;font-size:13px}
+button,.btn{background:rgba(255,255,255,.08);color:#f4f1ff;border:1px solid rgba(232,196,120,.35);border-radius:999px;justify-content:center}
+button:active,.btn:active{transform:scale(.95)}
+.m button{display:inline-flex;margin:6px 6px 0 0;font-size:13px;padding:6px 12px}
+div:has(+#f){padding:4px 12px!important}
+div:has(+#f) button{font-size:13px;font-weight:500}
+#f{align-items:flex-end;padding:10px 12px 14px}
+#t{background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:22px;font-family:inherit;resize:none;outline:none}
+#t:focus{border-color:#e8c478}
+#s,#f .btn{height:48px;box-sizing:border-box}
+#s{background:linear-gradient(135deg,#f6d58e,#d9a441);color:#1b1230;border:0;padding:0 18px}
+#s:disabled{opacity:.5}
+</style>
+<style>
+.titik i{display:inline-block;width:8px;height:8px;margin-right:4px;border-radius:50%;background:#e8c478;animation:lompat 1s infinite}
+.titik i:nth-child(2){animation-delay:.15s}
+.titik i:nth-child(3){animation-delay:.3s}
+@keyframes lompat{0%,60%,100%{opacity:.3;transform:none}30%{opacity:1;transform:translateY(-6px)}}
+</style>
+<script id="koder">
+function tombol(bar,nama,aksi){
+  const b=document.createElement('button');
+  b.textContent=nama;b.onclick=aksi;bar.append(b);
+}
+function minta(perintah,kode){
+  if(s.disabled)return;
+  t.value=perintah+'\n```\n'+kode+'\n```';
+  f.requestSubmit();
+}
+function paketKoder(){
+  chat.querySelectorAll('.m:not(.u):not(.proses) pre').forEach(pre=>{
+    if(pre.dataset.koder)return;
+    pre.dataset.koder=1;
+    const kode=pre.textContent;
+    const html=/<(!doctype|html|body|div)/i.test(kode);
+    const py=!html&&/^\s*(def |import |from \w+ import|print\()/m.test(kode);
+    const js=!html&&!py&&/console\.log|=>|\bfunction\b|\b(const|let) /.test(kode);
+    const bar=document.createElement('div');
+    tombol(bar,'⬇ Unduh',()=>{
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([kode]));
+      a.download='kode.'+(html?'html':py?'py':js?'js':'txt');
+      a.click();
+    });
+    tombol(bar,'📖 Jelaskan',()=>minta('Jelaskan kode ini baris per baris dengan bahasa sederhana:',kode));
+    tombol(bar,'✨ Rapikan',()=>minta('Cari bug lalu perbaiki dan rapikan kode ini:',kode));
+    if(js)tombol(bar,'▶ Jalankan JS',()=>{
+      bar.querySelector('iframe')?.remove();
+      const fr=document.createElement('iframe');
+      fr.sandbox='allow-scripts';
+      fr.style.cssText='width:100%;height:160px;background:#000;border:0;border-radius:8px';
+      fr.srcdoc='<body style="color:#7CFC98;font:13px monospace;white-space:pre-wrap"><script>'+
+        'const tulis=(...a)=>document.body.append(a.map(x=>typeof x==="object"?JSON.stringify(x):String(x)).join(" ")+"\\n");'+
+        'console.log=console.error=console.warn=tulis;onerror=m=>tulis("Error: "+m);<\/script><script>'+
+        kode.replace(/<\/script/gi,'<\\/script')+'<\/script>';
+      bar.append(fr);
+    });
+    pre.after(bar);
+  });
+}
+new MutationObserver(paketKoder).observe(chat,{childList:true,subtree:true});
+paketKoder();
+</script>
+<script id="suara2">
+let antre=[];
+chat.addEventListener('click',e=>{
+  const b=e.target.closest('.suara');
+  if(!b)return;
+  e.stopPropagation();
+  if(!('speechSynthesis' in window)){alert('Browser ini tidak mendukung suara. Buka di Chrome.');return}
+  const sintesis=speechSynthesis;
+  if(sintesis.speaking||sintesis.pending){sintesis.cancel();return}
+  const salinan=b.closest('.m').cloneNode(true);
+  salinan.querySelectorAll('pre,button,iframe,pre+div').forEach(x=>x.remove());
+  const teks=salinan.textContent.replace(/[*#_`▌]/g,'').trim();
+  const bagian=teks.match(/[^.!?\n]{1,180}[.!?\n]*/g)||[];
+  const suara=sintesis.getVoices().find(v=>/^(id|in)([-_]|$)/i.test(v.lang));
+  let mulaiBicara=false;
+  antre=bagian.map(isiSuara=>{
+    const u=new SpeechSynthesisUtterance(isiSuara);
+    u.lang='id-ID';
+    if(suara)u.voice=suara;
+    u.onstart=()=>mulaiBicara=true;
+    u.onerror=x=>{if(x.error!=='canceled'&&x.error!=='interrupted')alert('Suara gagal: '+x.error)};
+    return u;
+  });
+  sintesis.cancel();
+  sintesis.resume();
+  antre.forEach(u=>sintesis.speak(u));
+  setTimeout(()=>{if(!mulaiBicara)alert('Suara tidak keluar. Coba buka di Chrome dan cek mesin Text-to-speech HP.')},4000);
+},true);
+speechSynthesis?.getVoices();
+</script>
