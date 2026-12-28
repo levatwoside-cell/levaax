@@ -17,6 +17,19 @@ button,.btn{border:0;border-radius:10px;padding:10px 12px;background:#38bdf8;col
 </style>
 <header><span>LEVAAXNEWERA.71</span><button id="mode"></button><button id="hapus">Hapus</button><button id="kunci">🔑</button></header>
 <div id="chat"></div>
+<dialog id="panduan">
+<h3>🔑 Pasang API key (gratis)</h3>
+<ol>
+<li>Buka <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> dan masuk dengan akun Google (usia 18+).</li>
+<li>Setujui ketentuannya kalau diminta.</li>
+<li>Tekan <b>Create API key</b>. Kalau sudah ada key, pakai yang itu.</li>
+<li>Salin key, kembali ke sini, tempel di bawah, lalu <b>Simpan</b>.</li>
+</ol>
+<div class="baris"><input id="inputKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="lihatKey">Lihat</button></div>
+<p id="panduanPesan"></p>
+<p class="kecil">Key hanya disimpan di browser ini dan dikirim langsung ke Google. Jangan bagikan ke orang lain.</p>
+<div class="baris kanan"><button type="button" id="hapusKey">Hapus key</button><button type="button" id="tutupKey">Tutup</button><button type="button" id="simpanKey">Simpan</button></div>
+</dialog>
 <form id="f">
 <label class="btn">📷<input id="foto" type="file" accept="image/*" hidden></label>
 <textarea id="t" rows="2" placeholder="Tulis pesan..."></textarea>
@@ -36,10 +49,63 @@ mode.onclick=()=>aturMode(MODEL!==PINTAR);
 let riwayat=JSON.parse(localStorage.getItem('riwayat')||'[]');
 let gambar=null;
 
+// Markdown sederhana. Semua teks di-escape dulu supaya HTML dari jawaban tidak dijalankan.
+function sebaris(teks){
+  const simpan=[];
+  const tahan=html=>'\u0000'+(simpan.push(html)-1)+'\u0000';
+  const aman=x=>x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return aman(teks.replace(/\u0000/g,''))
+    .replace(/`([^`]+)`/g,(_,k)=>tahan('<code>'+k+'</code>'))
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(_,n,u)=>tahan('<a href="'+u+'" target="_blank" rel="noopener noreferrer">'+n+'</a>'))
+    .replace(/\*\*(?=\S)(.+?)\*\*/g,'<b>$1</b>')
+    .replace(/(^|[^*\w])\*(?=[^\s*])([^*]*[^\s*])\*(?![*\w])/g,'$1<i>$2</i>')
+    .replace(/\u0000(\d+)\u0000/g,(_,n)=>simpan[n]);
+}
+function rapi(teks){
+  const baris=teks.split('\n'),hasil=[];
+  const sel=x=>x.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());
+  const pemisah=x=>x!==undefined&&x.includes('|')&&/^[\s|:-]*-{2,}[\s|:-]*$/.test(x);
+  let daftar=null,paragraf=[];
+  const tutup=()=>{
+    if(paragraf.length){hasil.push('<p>'+paragraf.map(sebaris).join('<br>')+'</p>');paragraf=[]}
+    if(daftar){hasil.push('</'+daftar+'>');daftar=null}
+  };
+  for(let i=0;i<baris.length;i++){
+    const b=baris[i];let c;
+    if(!b.trim())tutup();
+    else if(b.includes('|')&&pemisah(baris[i+1])){
+      tutup();
+      const tr=(x,tag)=>'<tr>'+sel(x).map(v=>'<'+tag+'>'+sebaris(v)+'</'+tag+'>').join('')+'</tr>';
+      let tabel='<div class="tabel"><table>'+tr(b,'th');
+      for(i+=2;i<baris.length&&baris[i].includes('|');i++)tabel+=tr(baris[i],'td');
+      i--;hasil.push(tabel+'</table></div>');
+    }
+    else if(c=b.match(/^\s*#{1,6}\s+(.*)/)){tutup();hasil.push('<h4>'+sebaris(c[1])+'</h4>')}
+    else if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(b)){tutup();hasil.push('<hr>')}
+    else if(c=b.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)/)){
+      const jenis=/\d/.test(c[2])?'ol':'ul';
+      const anak=c[1].length>1;
+      if(paragraf.length||!daftar||(daftar!==jenis&&!anak)){tutup();daftar=jenis;hasil.push('<'+jenis+'>')}
+      hasil.push('<li'+(anak?' class="anak"':jenis==='ol'?' value="'+parseInt(c[2])+'"':'')+'>'+sebaris(c[3])+'</li>');
+    }
+    else if(c=b.match(/^\s*>\s?(.*)/)){tutup();hasil.push('<blockquote>'+sebaris(c[1])+'</blockquote>')}
+    else{if(daftar)tutup();paragraf.push(b)}
+  }
+  tutup();
+  return hasil.join('\n');
+}
 function isi(el,teks){
   el.textContent='';
   teks.split('```').forEach((bagian,i)=>{
-    if(i%2===0){el.append(bagian);return}
+    if(i%2===0){
+      if(el.classList.contains('u'))el.append(bagian);
+      else if(bagian.trim()){
+        const md=document.createElement('div');
+        md.className='md';md.innerHTML=rapi(bagian);
+        el.append(md);
+      }
+      return
+    }
     const kode=bagian.replace(/^[\w+-]*\n/,'');
     const salin=document.createElement('button');
     salin.textContent='Salin';
@@ -63,11 +129,28 @@ function mulai(){
   tambah('Halo! Aku LEVAAXNEWERA.71. Mau ngobrol atau coding?','');
   riwayat.forEach(p=>tambah(p.teks,p.role==='user'?'u':''));
 }
-function mintaKey(){
-  const v=prompt('Tempel Gemini API key milikmu (aistudio.google.com/apikey)');
-  if(v)localStorage.setItem('key',v.trim());
+function mintaKey(pesan){
+  panduanPesan.textContent=typeof pesan==='string'?pesan:'';
+  inputKey.value='';inputKey.type='password';lihatKey.textContent='Lihat';
+  hapusKey.hidden=!localStorage.getItem('key');
+  inputKey.placeholder=localStorage.getItem('key')?'Key sudah tersimpan. Tempel untuk ganti':'Tempel API key di sini';
+  if(!panduan.open)panduan.showModal();
 }
 kunci.onclick=mintaKey;
+lihatKey.onclick=()=>{
+  const sembunyi=inputKey.type==='password';
+  inputKey.type=sembunyi?'text':'password';
+  lihatKey.textContent=sembunyi?'Tutup':'Lihat';
+};
+simpanKey.onclick=()=>{
+  const v=inputKey.value.trim();
+  if(!v){panduanPesan.textContent='Kolom key masih kosong.';return}
+  if(/\s/.test(v)||v.length<20){panduanPesan.textContent='Sepertinya key belum tersalin utuh. Salin lagi ya.';return}
+  localStorage.setItem('key',v);
+  panduan.close();
+};
+hapusKey.onclick=()=>{localStorage.removeItem('key');mintaKey('Key sudah dihapus dari browser ini.')};
+tutupKey.onclick=()=>panduan.close();
 hapus.onclick=()=>{if(confirm('Hapus semua chat?')){riwayat=[];localStorage.removeItem('riwayat');mulai()}};
 
 foto.onchange=async()=>{
@@ -95,8 +178,8 @@ f.onsubmit=async e=>{
   e.preventDefault();
   const teks=t.value.trim()||(gambar?'Jelaskan foto ini.':'');
   if(!teks)return;
-  if(!localStorage.getItem('key'))mintaKey();
-  const key=localStorage.getItem('key');if(!key)return;
+  const key=localStorage.getItem('key');
+  if(!key){mintaKey('Pasang API key dulu, lalu tekan Kirim lagi.');return}
   const url=gambar;gambar=null;foto.value='';t.value='';t.placeholder='Tulis pesan...';
   tambah(teks,'u',url);
   const balasan=tambah('','');balasan.classList.add('proses');
@@ -112,14 +195,18 @@ f.onsubmit=async e=>{
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
-          system_instruction:{parts:[{text:'Namamu LEVAAXNEWERA.71, teman ngobrol santai dan asisten coding. Jawab dalam Bahasa Indonesia.'}]},
+          system_instruction:{parts:[{text:'Namamu LEVAAXNEWERA.71, teman ngobrol santai dan asisten coding. Jawab dalam Bahasa Indonesia. Buat jawaban rapi dan ringkas: paragraf pendek, daftar berpoin untuk langkah atau pilihan, huruf tebal seperlunya, dan kode selalu di dalam blok ```.'}]},
           contents:[...lama,baru]
         })
       });
       if(![404,429,500,503].includes(r.status))break;
     }
     const j=await r.json();
-    if(!r.ok)throw new Error(r.status===429?'Kuota habis, coba lagi nanti.':j.error.message);
+    if(!r.ok){
+      if([401,403].includes(r.status)||/api.?key/i.test(j.error.message))
+        mintaKey('API key ditolak Google. Cek atau buat key baru.');
+      throw new Error(r.status===429?'Kuota habis, coba lagi nanti.':j.error.message);
+    }
     const jawab=j.candidates[0].content.parts.map(p=>p.text||'').join('');
     await ketik(balasan,jawab);
     riwayat.push({role:'user',teks:url?'📷 '+teks:teks},{role:'model',teks:jawab});
@@ -286,4 +373,95 @@ speechSynthesis?.getVoices();
 <style id="judul">
 header{flex-wrap:wrap;justify-content:center;row-gap:10px}
 header span{flex:1 0 100%;text-align:center;overflow:visible}
+</style>
+<script id="update1">
+function format(el,teks){
+  teks.split('\n').forEach((baris,i)=>{
+    if(i)el.append('\n');
+    const judul=/^#{1,6}\s+/.test(baris);
+    baris=baris.replace(/^#{1,6}\s+/,'').replace(/^(\s*)[*-]\s+/,'$1• ');
+    const wadah=judul?document.createElement('b'):el;
+    baris.split(/(\*\*[^*]+\*\*|`[^`]+`)/).forEach(p=>{
+      let tag=null;
+      if(/^\*\*[^*]+\*\*$/.test(p)){tag='b';p=p.slice(2,-2)}
+      else if(/^`[^`]+`$/.test(p)){tag='code';p=p.slice(1,-1)}
+      if(!tag){wadah.append(p);return}
+      const x=document.createElement(tag);x.textContent=p;wadah.append(x);
+    });
+    if(judul)el.append(wadah);
+  });
+}
+isi=function(el,teks){
+  el.textContent='';
+  teks.split('```').forEach((bagian,i)=>{
+    if(i%2===0){format(el,bagian);return}
+    const kode=bagian.replace(/^[\w+-]*\n/,'');
+    const salin=document.createElement('button');
+    salin.textContent='Salin';
+    salin.onclick=()=>navigator.clipboard.writeText(kode).then(()=>salin.textContent='Tersalin ✓');
+    const pre=document.createElement('pre');
+    pre.textContent=kode;
+    el.append(salin,pre);
+  });
+};
+
+const panduan=document.createElement('div');
+panduan.style.cssText='position:fixed;inset:0;background:rgba(8,6,16,.92);display:none;overflow:auto;padding:20px;z-index:9';
+panduan.innerHTML=`<div style="max-width:420px;margin:auto;background:#1c1533;border:1px solid #e8c478;border-radius:20px;padding:20px;line-height:1.6">
+<h2 style="margin-top:0;color:#f6d58e">Selamat datang 👋</h2>
+<p>Untuk mulai chat, kamu perlu API key Gemini milikmu sendiri.</p>
+<ol style="padding-left:20px">
+<li>Buka AI Studio lewat tombol di bawah.</li>
+<li>Login Google dan setujui ketentuannya.</li>
+<li>Ketuk <b>Create API key</b>, lalu salin.</li>
+<li>Tempel di kotak bawah, lalu Simpan.</li>
+</ol>
+<p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:#c9a4ff">➜ Buka AI Studio</a></p>
+<input type="password" placeholder="Tempel API key di sini" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:0;font-size:16px">
+<p style="font-size:13px;opacity:.7">Key disimpan di browser ini dan hanya dikirim ke Google. Jangan bagikan ke siapa pun.</p>
+<div style="display:flex;gap:8px"><button class="simpan">Simpan</button><button class="tutup">Nanti saja</button></div>
+</div>`;
+document.body.append(panduan);
+const kotakKey=panduan.querySelector('input');
+function tampilPanduan(){kotakKey.value='';panduan.style.display='block'}
+panduan.querySelector('.tutup').onclick=()=>panduan.style.display='none';
+panduan.querySelector('.simpan').onclick=()=>{
+  const v=kotakKey.value.trim();
+  if(!v){alert('Key masih kosong.');return}
+  localStorage.setItem('key',v);
+  panduan.style.display='none';
+};
+mintaKey=tampilPanduan;
+kunci.onclick=tampilPanduan;
+if(!localStorage.getItem('key'))tampilPanduan();
+mulai();
+</script>
+<style id="rapi">
+.md{white-space:normal}
+.md>:first-child{margin-top:0}
+.md>:last-child{margin-bottom:0}
+.md p,.md ul,.md ol,.md blockquote{margin:8px 0}
+.md h4{margin:14px 0 6px;font-size:16px;color:#f6d58e}
+.md ul,.md ol{padding-left:22px}
+.md li{margin:4px 0}
+.md li.anak{margin-left:18px;list-style-type:circle}
+.md code{background:rgba(0,0,0,.4);border-radius:5px;padding:1px 5px;font-size:.9em}
+.md a,#panduan a{color:#8fd3ff}
+.md blockquote{border-left:3px solid #e8c478;padding-left:10px;opacity:.85}
+.md hr{border:0;border-top:1px solid rgba(255,255,255,.15)}
+.tabel{overflow-x:auto;margin:8px 0}
+.md table{border-collapse:collapse;font-size:14px}
+.md th,.md td{border:1px solid rgba(255,255,255,.18);padding:6px 9px;text-align:left}
+#panduan{width:min(420px,92vw);box-sizing:border-box;max-height:90dvh;overflow:auto;padding:18px;border-radius:18px;border:1px solid rgba(232,196,120,.45);background:#171129;color:#f4f1ff;line-height:1.5}
+#panduan::backdrop{background:rgba(0,0,0,.65)}
+#panduan h3{margin:0 0 8px;color:#f6d58e}
+#panduan ol{padding-left:20px}
+#panduan li{margin:6px 0}
+#panduan .baris{display:flex;gap:6px;flex-wrap:wrap}
+#panduan .kanan{justify-content:flex-end}
+#inputKey{flex:1;min-width:0;font-size:16px;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:#fff}
+#panduanPesan{color:#ffb4a8;margin:8px 0;min-height:1em}
+#panduan .kecil{font-size:12px;opacity:.7}
+#simpanKey{background:linear-gradient(135deg,#f6d58e,#d9a441);color:#1b1230;border:0}
+#hapusKey[hidden]{display:none}
 </style>
