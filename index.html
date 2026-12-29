@@ -596,3 +596,24 @@ tombolSosmed.onclick=()=>sosmed.showModal();
 document.querySelector('header').append(tombolSosmed);
 sosmed.onclick=e=>{if(e.target===sosmed||e.target.closest('a,button'))sosmed.close()};
 </script>
+<div id="intro"><div class="cincin"><i></i><i></i><b>L</b></div><div class="nama">LEVAAXNEWERA</div><div class="muat"><i></i></div></div>
+<style>
+#intro{position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;gap:22px;align-items:center;justify-content:center;background:radial-gradient(circle,#3a070c,#080506 70%);animation:pergi .5s 2.3s forwards}
+#intro .cincin{position:relative;width:130px;height:130px;display:grid;place-items:center;animation:masuk .7s ease-out}
+#intro .cincin i{position:absolute;inset:0;border-radius:50%;border:3px solid transparent;border-top-color:#ff3b47;border-bottom-color:#ff3b47;animation:putar 1.4s linear infinite}
+#intro .cincin i+i{inset:14px;border-color:transparent #fff;opacity:.6;animation:putar 1s linear infinite reverse}
+#intro b{font:italic 900 60px system-ui,sans-serif;color:#fff;text-shadow:0 0 18px #ff2d3a;animation:denyut 1s ease-in-out infinite alternate}
+#intro .nama{font-weight:bold;letter-spacing:4px;color:#fff;text-shadow:0 0 12px #ff2d3a;animation:naik .8s .3s both}
+#intro .muat{width:170px;height:4px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden}
+#intro .muat i{display:block;height:100%;background:#ff3b47;animation:isi 2.2s ease-in-out both}
+@keyframes putar{to{transform:rotate(360deg)}}
+@keyframes denyut{to{transform:scale(1.12)}}
+@keyframes masuk{from{opacity:0;transform:scale(.4)}}
+@keyframes naik{from{opacity:0;transform:translateY(14px)}}
+@keyframes isi{from{width:0}to{width:100%}}
+@keyframes pergi{to{opacity:0;visibility:hidden}}
+</style>
+<script>
+intro.onclick=()=>intro.remove();
+setTimeout(()=>intro.remove(),2900);
+</script>
