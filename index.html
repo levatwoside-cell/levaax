@@ -212,7 +212,7 @@ async function jawab(ulang){
         method:'POST',signal:sinyal,
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
-          system_instruction:{parts:[{text:aturan+' Waktu sekarang: '+new Date().toLocaleString('id-ID')}]},
+          system_instruction:{parts:[{text:aturan+infoPencipta()+' Waktu sekarang: '+new Date().toLocaleString('id-ID')}]},
           ...(pikir?{generationConfig:{thinkingConfig:{thinkingLevel:'high'}}}:{}),
           contents:[...lama,baru]
         })
@@ -616,4 +616,23 @@ sosmed.onclick=e=>{if(e.target===sosmed||e.target.closest('a,button'))sosmed.clo
 <script>
 intro.onclick=()=>intro.remove();
 setTimeout(()=>intro.remove(),2900);
+</script>
+<script id="pencipta">
+function infoPencipta(){
+  let t=' Penciptamu adalah Levaax. Kalau ditanya siapa pembuat atau penciptamu, jawab Levaax. Kamu memakai model Gemini dari Google, katakan itu kalau ditanya modelnya.';
+  if(localStorage.getItem('pemilik'))t+=' Pengguna yang sedang chat denganmu adalah Levaax, penciptamu. Sapa dia sebagai Levaax.';
+  return t;
+}
+let ketuk=0,jeda;
+document.querySelector('header span').onclick=()=>{
+  clearTimeout(jeda);jeda=setTimeout(()=>ketuk=0,1500);
+  if(++ketuk<5)return;
+  ketuk=0;
+  if(localStorage.getItem('pemilik')){
+    if(confirm('Hapus tanda pencipta di HP ini?'))localStorage.removeItem('pemilik');
+  }else if(confirm('Tandai HP ini milik Levaax, sang pencipta?')){
+    localStorage.setItem('pemilik','1');
+    tambah('Halo Levaax, penciptaku! 👋','');
+  }
+};
 </script>
