@@ -205,16 +205,20 @@ async function jawab(ulang){
   const baru={role:'user',parts:[{text:teks}]};
   if(url)baru.parts.push({inline_data:{mime_type:'image/jpeg',data:url.split(',')[1]}});
   try{
-    let r;
+    const aturan='Namamu LEVAAXNEWERA.71, teman ngobrol santai dan asisten coding. Jawab dalam Bahasa Indonesia, rapi, langsung ke inti. Utamakan ketepatan: jangan mengarang, katakan kalau tidak yakin atau informasinya mungkin sudah berubah, dan tanyakan dulu kalau permintaan belum jelas. Periksa hitungan dan kode sebelum menjawab. Kalau diminta script, beri kode LENGKAP siap jalan di dalam blok ```, tanpa bagian yang disingkat, plus cara menjalankannya. Kalau diminta prompt, beri prompt siap salin di dalam blok ```. Untuk bot WhatsApp pakai Node.js 20+, paket baileys versi 7 (ESM), jalan di Termux, dan ingatkan bahwa ini tidak resmi sehingga nomor bisa diblokir. Tolak dengan sopan permintaan yang merugikan orang (spam, penipuan, pencurian akun) dan tawarkan alternatif yang aman.';
+    let r,pikir=MODEL===PINTAR;
     for(const m of MODEL){
-      r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{
+      const minta=()=>fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{
         method:'POST',signal:sinyal,
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
-          system_instruction:{parts:[{text:'Namamu LEVAAXNEWERA.71, teman ngobrol santai dan asisten coding. Jawab dalam Bahasa Indonesia. Buat jawaban rapi dan ringkas: paragraf pendek, daftar berpoin untuk langkah atau pilihan, huruf tebal seperlunya, dan kode selalu di dalam blok ```.'}]},
+          system_instruction:{parts:[{text:aturan+' Waktu sekarang: '+new Date().toLocaleString('id-ID')}]},
+          ...(pikir?{generationConfig:{thinkingConfig:{thinkingLevel:'high'}}}:{}),
           contents:[...lama,baru]
         })
       });
+      r=await minta();
+      if(r.status===400&&pikir){pikir=false;r=await minta()}
       if(![404,429,500,503].includes(r.status))break;
     }
     const j=await r.json();
@@ -223,7 +227,13 @@ async function jawab(ulang){
         mintaKey('API key ditolak Google. Cek atau buat key baru.');
       throw new Error(r.status===429?'Kuota habis, coba lagi nanti.':j.error.message);
     }
-    const penuh=j.candidates[0].content.parts.map(p=>p.text||'').join('');
+    const calon=j.candidates&&j.candidates[0];
+    let penuh=(calon?.content?.parts||[]).map(p=>p.text||'').join('');
+    if(!penuh)throw new Error('Google tidak memberi jawaban ('+(calon?.finishReason||j.promptFeedback?.blockReason||'kosong')+'). Coba ubah kalimatnya.');
+    if(calon.finishReason==='MAX_TOKENS'){
+      if(penuh.split('```').length%2===0)penuh+='\n```';
+      penuh+='\n\n**Jawaban terpotong.** Ketik "lanjutkan".';
+    }
     const hasil=await ketik(balasan,penuh,sinyal);
     if(balasan.isConnected&&hasil){
       if(tersimpan)riwayat.splice(-2);
@@ -458,3 +468,70 @@ pre,button,.btn{border-color:rgba(255,45,58,.45)}
 .md a,#panduan a{color:#ff9aa0}
 #panduan{background:#170a0c;border-color:rgba(255,45,58,.6)}
 </style>
+<script id="wabot">
+const KODEBOT=String.raw`import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } from 'baileys'
+import pino from 'pino'
+import readline from 'node:readline/promises'
+
+async function mulai() {
+  const { state, saveCreds } = await useMultiFileAuthState('sesi')
+  const { version } = await fetchLatestBaileysVersion()
+  const sock = makeWASocket({ version, auth: state, logger: pino({ level: 'silent' }), browser: Browsers.ubuntu('Chrome') })
+  sock.ev.on('creds.update', saveCreds)
+  let diminta = false
+
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr && !sock.authState.creds.registered && !diminta) {
+      diminta = true
+      const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+      const nomor = (await rl.question('Nomor WA (contoh 628123456789): ')).replace(/\D/g, '')
+      rl.close()
+      console.log('Kode pairing:', await sock.requestPairingCode(nomor))
+    }
+    if (connection === 'open') console.log('Bot sudah tersambung.')
+    if (connection === 'close') {
+      const kode = lastDisconnect?.error?.output?.statusCode
+      if (kode !== DisconnectReason.loggedOut) setTimeout(mulai, 3000)
+      else console.log('Sudah logout. Hapus folder "sesi" lalu jalankan lagi.')
+    }
+  })
+
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return
+    for (const m of messages) {
+      const dari = m.key.remoteJid
+      if (m.key.fromMe || !dari || dari.endsWith('@g.us') || dari === 'status@broadcast') continue
+      const teks = (m.message?.conversation || m.message?.extendedTextMessage?.text || '').trim().toLowerCase()
+      let balas
+      if (teks === '.menu') balas = 'Menu:\n.ping - cek bot\n.waktu - jam sekarang'
+      else if (teks === '.ping') balas = 'Pong! Bot aktif.'
+      else if (teks === '.waktu') balas = new Date().toLocaleString('id-ID')
+      if (balas) await sock.sendMessage(dari, { text: balas }, { quoted: m })
+    }
+  })
+}
+mulai()
+`;
+const tombolBot=document.createElement('button');
+tombolBot.textContent='🤖 Bot WA';tombolBot.style.whiteSpace='nowrap';
+tombolBot.onclick=()=>{
+  if(sibuk)return;
+  const p='`'.repeat(3);
+  const tanya='Buatkan bot WhatsApp';
+  const jawaban=['**Bot WhatsApp dasar** (jalan di Termux)',
+    '1. Pasang bahan:',
+    p+'bash\npkg install -y nodejs-lts\nmkdir -p ~/botwa && cd ~/botwa\nnpm init -y\nnpm install baileys@7.3.1 pino\n'+p,
+    '2. Simpan kode ini sebagai **bot.mjs** di folder botwa. Cara cepat: ketik `cat > ~/botwa/bot.mjs`, Enter, tempel kode, Enter, lalu tekan Ctrl+D.',
+    p+'js\n'+KODEBOT+p,
+    '3. Jalankan: `cd ~/botwa && node bot.mjs`. Masukkan nomor, lalu di WhatsApp buka **Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon** dan ketik kodenya.',
+    'Ini cara **tidak resmi**, nomor bisa diblokir. Pakai nomor cadangan, jangan untuk spam, dan jangan bagikan folder **sesi**.',
+    'Mau fitur tambahan? Tulis saja, misalnya "tambahkan menu harga".'].join('\n\n');
+  chat.querySelectorAll('.ulang').forEach(x=>x.remove());
+  akhir=null;
+  tambah(tanya,'u');tambah(jawaban,'');
+  riwayat.push({role:'user',teks:tanya},{role:'model',teks:jawaban});
+  riwayat=riwayat.slice(-60);
+  localStorage.setItem('riwayat',JSON.stringify(riwayat));
+};
+pintas.prepend(tombolBot);
+</script>
