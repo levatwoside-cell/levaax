@@ -496,36 +496,73 @@ async function mulai() {
     }
   })
 
+  sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
+    if (action !== 'add') return
+    const baru = participants.map(p => typeof p === 'string' ? p : p.id)
+    await sock.sendMessage(id, { text: 'Selamat datang ' + baru.map(x => '@' + x.split('@')[0]).join(' ') + '! Ketik .menu ya.', mentions: baru })
+  })
+
+  const angka = {}
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return
     for (const m of messages) {
-      const dari = m.key.remoteJid
-      if (m.key.fromMe || !dari || dari.endsWith('@g.us') || dari === 'status@broadcast') continue
-      const teks = (m.message?.conversation || m.message?.extendedTextMessage?.text || '').trim().toLowerCase()
-      let balas
-      if (teks === '.menu') balas = 'Menu:\n.ping - cek bot\n.waktu - jam sekarang'
-      else if (teks === '.ping') balas = 'Pong! Bot aktif.'
-      else if (teks === '.waktu') balas = new Date().toLocaleString('id-ID')
-      if (balas) await sock.sendMessage(dari, { text: balas }, { quoted: m })
+      const grup = m.key.remoteJid
+      if (m.key.fromMe || !grup?.endsWith('@g.us')) continue
+      const teks = (m.message?.conversation || m.message?.extendedTextMessage?.text || '').trim()
+      const [perintah, ...sisa] = teks.split(/\s+/)
+      const balas = (text, mentions) => sock.sendMessage(grup, { text, mentions }, { quoted: m })
+      switch (perintah.toLowerCase()) {
+        case '.menu':
+          await balas('Menu grup:\n.ping - cek bot\n.waktu - jam sekarang\n.dadu - lempar dadu\n.tebak - tebak angka 1-20\n.pilih a, b, c - bot memilih\n.tagall pesan - panggil semua (admin)')
+          break
+        case '.ping': await balas('Pong! Bot aktif.'); break
+        case '.waktu': await balas(new Date().toLocaleString('id-ID')); break
+        case '.dadu': await balas('Dadu: ' + (1 + Math.floor(Math.random() * 6))); break
+        case '.tebak': {
+          if (!sisa[0]) {
+            angka[grup] = 1 + Math.floor(Math.random() * 20)
+            await balas('Aku pilih angka 1-20. Jawab: .tebak 7')
+          } else if (!angka[grup]) await balas('Ketik .tebak dulu untuk mulai.')
+          else if (Number(sisa[0]) === angka[grup]) {
+            delete angka[grup]
+            await balas('Benar! Kamu menang.')
+          } else await balas(Number(sisa[0]) < angka[grup] ? 'Terlalu kecil.' : 'Terlalu besar.')
+          break
+        }
+        case '.pilih': {
+          const opsi = sisa.join(' ').split(',').map(x => x.trim()).filter(Boolean)
+          await balas(opsi.length > 1 ? 'Aku pilih: ' + opsi[Math.floor(Math.random() * opsi.length)] : 'Contoh: .pilih bakso, mie')
+          break
+        }
+        case '.tagall': {
+          const { participants } = await sock.groupMetadata(grup)
+          const pengirim = [m.key.participant, m.key.participantAlt].filter(Boolean)
+          const admin = participants.some(p => p.admin && [p.id, p.lid, p.phoneNumber].some(x => pengirim.includes(x)))
+          if (!admin) { await balas('Khusus admin grup.'); break }
+          const semua = participants.map(p => p.id)
+          await balas((sisa.join(' ') || 'Halo semua!') + '\n\n' + semua.map(x => '@' + x.split('@')[0]).join(' '), semua)
+          break
+        }
+      }
     }
   })
 }
 mulai()
 `;
 const tombolBot=document.createElement('button');
-tombolBot.textContent='🤖 Bot WA';tombolBot.style.whiteSpace='nowrap';
+tombolBot.textContent='🤖 Bot Grup';tombolBot.style.whiteSpace='nowrap';
 tombolBot.onclick=()=>{
   if(sibuk)return;
   const p='`'.repeat(3);
-  const tanya='Buatkan bot WhatsApp';
-  const jawaban=['**Bot WhatsApp dasar** (jalan di Termux)',
+  const tanya='Buatkan bot grup WhatsApp';
+  const jawaban=['**Bot Grup WhatsApp** (jalan di Termux)',
     '1. Pasang bahan:',
     p+'bash\npkg install -y nodejs-lts\nmkdir -p ~/botwa && cd ~/botwa\nnpm init -y\nnpm install baileys@7.3.1 pino\n'+p,
     '2. Simpan kode ini sebagai **bot.mjs** di folder botwa. Cara cepat: ketik `cat > ~/botwa/bot.mjs`, Enter, tempel kode, Enter, lalu tekan Ctrl+D.',
     p+'js\n'+KODEBOT+p,
-    '3. Jalankan: `cd ~/botwa && node bot.mjs`. Masukkan nomor, lalu di WhatsApp buka **Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon** dan ketik kodenya.',
+    '3. Jalankan: `cd ~/botwa && node bot.mjs`. Masukkan nomor, lalu di WhatsApp buka **Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon** dan ketik kodenya. Lalu masukkan nomor bot ke grup dan ketik **.menu**.',
     'Ini cara **tidak resmi**, nomor bisa diblokir. Pakai nomor cadangan, jangan untuk spam, dan jangan bagikan folder **sesi**.',
-    'Mau fitur tambahan? Tulis saja, misalnya "tambahkan menu harga".'].join('\n\n');
+    'Mau fitur tambahan? Tulis saja, misalnya "tambahkan game kuis".'].join('\n\n');
   chat.querySelectorAll('.ulang').forEach(x=>x.remove());
   akhir=null;
   tambah(tanya,'u');tambah(jawaban,'');
