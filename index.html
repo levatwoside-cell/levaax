@@ -128,6 +128,12 @@ function mulai(){
   chat.textContent='';
   tambah('Halo! Aku LEVAAXNEWERA.71. Mau ngobrol atau coding?','');
   riwayat.forEach(p=>tambah(p.teks,p.role==='user'?'u':''));
+  const q=riwayat[riwayat.length-2];
+  akhir=null;
+  if(q&&!q.teks.startsWith('📷 ')){
+    akhir={teks:q.teks,url:null,el:chat.lastElementChild,tersimpan:true};
+    tombolUlang(akhir.el);
+  }
 }
 function mintaKey(pesan){
   panduanPesan.textContent=typeof pesan==='string'?pesan:'';
@@ -151,7 +157,7 @@ simpanKey.onclick=()=>{
 };
 hapusKey.onclick=()=>{localStorage.removeItem('key');mintaKey('Key sudah dihapus dari browser ini.')};
 tutupKey.onclick=()=>panduan.close();
-hapus.onclick=()=>{if(confirm('Hapus semua chat?')){riwayat=[];localStorage.removeItem('riwayat');mulai()}};
+hapus.onclick=()=>{if(confirm('Hapus semua chat?')){kontrol?.abort();riwayat=[];localStorage.removeItem('riwayat');mulai()}};
 
 foto.onchange=async()=>{
   const file=foto.files[0];if(!file)return;
@@ -164,35 +170,45 @@ foto.onchange=async()=>{
   t.placeholder='Foto siap. Tulis pertanyaan...';
 };
 
-async function ketik(el,teks){
+let sibuk=false,kontrol=null,akhir=null;
+async function ketik(el,teks,sinyal){
   const lompat=Math.max(2,Math.ceil(teks.length/150));
-  for(let i=0;i<teks.length;i+=lompat){
+  let i=0;
+  for(;i<teks.length&&!sinyal.aborted&&el.isConnected;i+=lompat){
     el.textContent=teks.slice(0,i)+'▌';
     chat.scrollTop=chat.scrollHeight;
     await new Promise(r=>setTimeout(r,20));
   }
+  const hasil=sinyal.aborted?teks.slice(0,i):teks;
   el.classList.remove('proses');
-  isi(el,teks);
+  isi(el,hasil||'⏹ Dihentikan.');
+  return hasil;
 }
-f.onsubmit=async e=>{
-  e.preventDefault();
-  const teks=t.value.trim()||(gambar?'Jelaskan foto ini.':'');
-  if(!teks)return;
+function tombolUlang(el){
+  chat.querySelectorAll('.ulang').forEach(x=>x.remove());
+  const b=document.createElement('button');
+  b.type='button';b.className='ulang';b.textContent='🔁 Ulangi';
+  b.onclick=()=>{if(!sibuk&&akhir)jawab(true)};
+  el.append(b);
+}
+async function jawab(ulang){
   const key=localStorage.getItem('key');
-  if(!key){mintaKey('Pasang API key dulu, lalu tekan Kirim lagi.');return}
-  const url=gambar;gambar=null;foto.value='';t.value='';t.placeholder='Tulis pesan...';
-  tambah(teks,'u',url);
-  const balasan=tambah('','');balasan.classList.add('proses');
+  if(!key){mintaKey('Pasang API key dulu.');return}
+  const {teks,url,el:balasan,tersimpan}=akhir;
+  const isiLama=[...balasan.childNodes];
+  sibuk=true;s.textContent='■ Stop';
+  kontrol=new AbortController();
+  const sinyal=kontrol.signal;
+  balasan.classList.add('proses');
   balasan.innerHTML='<span class="titik"><i></i><i></i><i></i></span> Sedang berpikir';
-  s.disabled=true;
-  const lama=riwayat.slice(-20).map(p=>({role:p.role,parts:[{text:p.teks}]}));
+  const lama=(tersimpan?riwayat.slice(0,-2):riwayat).slice(-20).map(p=>({role:p.role,parts:[{text:p.teks}]}));
   const baru={role:'user',parts:[{text:teks}]};
   if(url)baru.parts.push({inline_data:{mime_type:'image/jpeg',data:url.split(',')[1]}});
   try{
     let r;
     for(const m of MODEL){
       r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{
-        method:'POST',
+        method:'POST',signal:sinyal,
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
           system_instruction:{parts:[{text:'Namamu LEVAAXNEWERA.71, teman ngobrol santai dan asisten coding. Jawab dalam Bahasa Indonesia. Buat jawaban rapi dan ringkas: paragraf pendek, daftar berpoin untuk langkah atau pilihan, huruf tebal seperlunya, dan kode selalu di dalam blok ```.'}]},
@@ -207,13 +223,38 @@ f.onsubmit=async e=>{
         mintaKey('API key ditolak Google. Cek atau buat key baru.');
       throw new Error(r.status===429?'Kuota habis, coba lagi nanti.':j.error.message);
     }
-    const jawab=j.candidates[0].content.parts.map(p=>p.text||'').join('');
-    await ketik(balasan,jawab);
-    riwayat.push({role:'user',teks:url?'📷 '+teks:teks},{role:'model',teks:jawab});
-    riwayat=riwayat.slice(-60);
-    localStorage.setItem('riwayat',JSON.stringify(riwayat));
-  }catch(err){balasan.textContent='Error: '+err.message}
-  s.disabled=false;
+    const penuh=j.candidates[0].content.parts.map(p=>p.text||'').join('');
+    const hasil=await ketik(balasan,penuh,sinyal);
+    if(balasan.isConnected&&hasil){
+      if(tersimpan)riwayat.splice(-2);
+      riwayat.push({role:'user',teks:url?'📷 '+teks:teks},{role:'model',teks:hasil});
+      riwayat=riwayat.slice(-60);
+      localStorage.setItem('riwayat',JSON.stringify(riwayat));
+      akhir.tersimpan=true;
+    }
+  }catch(err){
+    const pesan=sinyal.aborted?'⏹ Dihentikan.':'Error: '+err.message;
+    balasan.classList.remove('proses');
+    if(tersimpan){
+      balasan.textContent='';balasan.append(...isiLama);
+      if(!sinyal.aborted)alert(pesan);
+    }else balasan.textContent=pesan;
+  }
+  if(balasan.isConnected)tombolUlang(balasan);
+  sibuk=false;s.textContent='Kirim';
+}
+s.onclick=e=>{if(sibuk){e.preventDefault();kontrol.abort()}};
+f.onsubmit=e=>{
+  e.preventDefault();
+  if(sibuk)return;
+  const teks=t.value.trim()||(gambar?'Jelaskan foto ini.':'');
+  if(!teks)return;
+  if(!localStorage.getItem('key')){mintaKey('Pasang API key dulu, lalu tekan Kirim lagi.');return}
+  const url=gambar;gambar=null;foto.value='';t.value='';t.placeholder='Tulis pesan...';
+  chat.querySelectorAll('.ulang').forEach(x=>x.remove());
+  tambah(teks,'u',url);
+  akhir={teks,url,el:tambah('',''),tersimpan:false};
+  jawab();
 };
 mulai();
 </script>
@@ -302,7 +343,7 @@ function tombol(bar,nama,aksi){
   b.textContent=nama;b.onclick=aksi;bar.append(b);
 }
 function minta(perintah,kode){
-  if(s.disabled)return;
+  if(sibuk)return;
   t.value=perintah+'\n```\n'+kode+'\n```';
   f.requestSubmit();
 }
@@ -402,4 +443,18 @@ header span{flex:1 0 100%;text-align:center;overflow:visible}
 #panduan .kecil{font-size:12px;opacity:.7}
 #simpanKey{background:linear-gradient(135deg,#f6d58e,#d9a441);color:#1b1230;border:0}
 #hapusKey[hidden]{display:none}
+</style>
+<style id="merah">
+body{background:radial-gradient(circle at top,#4a0a0f,#080506 60%)}
+header{border-bottom-color:rgba(255,45,58,.55)}
+header span{background-image:linear-gradient(90deg,#ff3b47,#fff,#ff3b47)}
+.u{background:linear-gradient(135deg,#d3121f,#7d0710)}
+pre,button,.btn{border-color:rgba(255,45,58,.45)}
+#s,#simpanKey{background:linear-gradient(135deg,#ff3b47,#a80a16);color:#fff}
+#t:focus{border-color:#ff3b47}
+.titik i{background:#ff3b47}
+.md h4,#panduan h3{color:#ff7880}
+.md blockquote{border-left-color:#ff3b47}
+.md a,#panduan a{color:#ff9aa0}
+#panduan{background:#170a0c;border-color:rgba(255,45,58,.6)}
 </style>
